@@ -15,7 +15,7 @@
 | 功能完成度 | 运行时、请求服务及功能回归，基线提交 `962e714` 已通过 [Ubuntu 与 openEuler CI](https://github.com/codingsjx/openeuler-uthread-lab/actions/runs/44011851991) | 最终提交版在干净 openEuler 环境完成 `make check-linux`，保留版本、环境和输出 |
 | 特色与创新性 | 基于事件轨迹的用户级调度与容量交接对照实验。固定资源预算和慢客户端发送计划，比较阶段感知策略与两档固定期限基线 | 运行 `make admission-demo`，用轨迹核对等待、取消与容量交接的顺序，用客户端实际响应说明取舍 |
 | 教学实践价值 | [学生实验指南](ADMISSION_DEMO.md)含预测、运行、取证和解释任务 | 请一位未参与实现的同学独立完成，记录实际用时、遇到的障碍与需要的提示 |
-| 文档规范 | 已有[实现说明](DESIGN.md)、[课程衔接](COURSE_STATUS.md)与[来源记录](PROVENANCE.md) | 按四项评审重点组织设计实现报告，核对源码版本、实验来源、局限、队员贡献和 AI 使用说明 |
+| 文档规范 | 已有[参赛设计与证据说明](COMPETITION_REPORT.md)、[实现说明](DESIGN.md)、[课程衔接](COURSE_STATUS.md)与[来源记录](PROVENANCE.md) | 按四项评审重点组织设计实现报告，核对源码版本、实验来源、局限、队员贡献和 AI 使用说明 |
 
 报告先交代课程问题与运行时实现，再用满载对照解释三种策略的分歧和任务交接。补充合法慢请求在两种到达顺序下的结果，最后给出学生复现记录。历史 socket 与运行时测量见 [实验说明](SERVICE_VALIDATION.md) 和 [优化记录](OPTIMIZATION.md)，引用时注明对应版本与负载。
 

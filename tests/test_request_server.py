@@ -235,7 +235,8 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(result['closed'], sum(result[key] for key in
                          ('clean_closed', 'timeout_closed', 'protocol_closed', 'error_closed',
                           'reclaimed', 'shutdown_closed', 'probe_rejected')))
-        for key in ('workers_remaining', 'probes_remaining', 'reservations_remaining', 'owned_fds_remaining'):
+        for key in ('workers_remaining', 'probes_remaining', 'reservations_remaining', 'owned_fds_remaining',
+                    'fallback_connection_closes'):
             self.assertEqual(result[key], 0, key)
         self.assertLessEqual(result['peak_workers'], ready['capacity'])
         self.assertLessEqual(result['peak_probes'], ready['probes'])
@@ -301,12 +302,14 @@ class RequestTests(unittest.TestCase):
         for admission in ('reject', 'byte-stalled', 'phase-aware'):
             with self.subTest(admission=admission), tempfile.TemporaryDirectory() as temporary:
                 trace = Path(temporary)/'request.csv'
-                with admission_artifacts(trace, admission) as evidence, server(
-                    evidence=evidence, limit=2, capacity=1, admission=admission, trace=trace,
+                observer, channel = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+                with observer, channel, admission_artifacts(trace, admission) as evidence, server(
+                    evidence=evidence, event_socket=channel, limit=2, capacity=1, admission=admission, trace=trace,
                 ) as (process, address, ready):
                     with socket.create_connection(address, timeout=5) as partial:
                         partial.sendall(b'\0')
-                        time.sleep(0.08)
+                        wait_for_event(observer, b'phase:1:header')
+                        time.sleep(ready['stall_ms'] / 1000 + 0.02)
                         with socket.create_connection(address, timeout=5) as newcomer:
                             if admission == 'phase-aware':
                                 self.assertEqual(request(newcomer, b'valid'), bytes(x ^ 0x5a for x in b'valid'))
@@ -359,8 +362,6 @@ class RequestTests(unittest.TestCase):
                             with ThreadPoolExecutor(max_workers=1) as executor:
                                 slow_send = executor.submit(send_slow_remainder, slow, payload[1:],
                                                             start, slow_at, observations['slow'])
-                                if timeouts or timing == 'late':
-                                    wait_for_event(observer, b'connection_closed:1')
                                 wait_until(start, fast_at)
                                 observations['newcomer']['attempted_ms'] = round((time.monotonic() - start) * 1000, 3)
                                 with socket.create_connection(address, timeout=5) as newcomer:
@@ -370,6 +371,9 @@ class RequestTests(unittest.TestCase):
                             observations['slow'].update(observe_response(slow, payload))
                         result = self.finish(process, ready, evidence)
 
+                    first, second = ('newcomer', 'slow') if timing == 'early' else ('slow', 'newcomer')
+                    self.assertLess(observations[first]['attempted_ms'], observations[second]['attempted_ms'],
+                                    f'Client attempt order diverged from schedule: {observations}')
                     for client, expected in (('slow', slow_ok), ('newcomer', fast_ok)):
                         actual = observations[client]
                         self.assertIn(actual['connection_end'], ('eof', 'reset'), actual)

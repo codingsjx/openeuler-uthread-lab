@@ -372,8 +372,10 @@ int main(int argc, char **argv) {
     fflush(stdout);
     if (ut_run()) failed = 1;
     if (trace && ut_trace_write(trace)) { perror("trace"); failed = 1; }
+    int fallback_closes = 0;
     for (int i = 0; i < capacity + probe_capacity; i++) {
         if (connections[i].fd >= 0) {
+            fallback_closes++;
             close(connections[i].fd); connections[i].fd = -1; closed_total++; shutdown_closed++;
         }
     }
@@ -383,18 +385,18 @@ int main(int argc, char **argv) {
     int owned_remaining = (listener >= 0) + (notifications[0] >= 0) + (notifications[1] >= 0);
     for (int i = 0; i < capacity + probe_capacity; i++) owned_remaining += connections[i].fd >= 0;
     free(connections);
-    if (failed) { live_workers = live_probes = reservations = 0; }
+    if (fallback_closes || live_workers || live_probes || reservations) failed = 1;
     printf("{\"event\":\"stopped\",\"accepted\":%lu,\"opened\":%lu,\"closed\":%lu,\"direct_rejected\":%lu,"
            "\"probe_rejected\":%lu,\"direct_admitted\":%lu,\"probe_started\":%lu,\"promoted\":%lu,"
            "\"requests_completed\":%lu,\"clean_closed\":%lu,\"timeout_closed\":%lu,\"protocol_closed\":%lu,"
            "\"error_closed\":%lu,\"reclaimed\":%lu,\"shutdown_closed\":%lu,\"header_timeouts\":%lu,"
            "\"body_timeouts\":%lu,\"write_timeouts\":%lu,\"idle_timeouts\":%lu,\"probe_timeouts\":%lu,"
            "\"lifetime_timeouts\":%lu,\"peak_workers\":%d,\"peak_probes\":%d,\"peak_tasks\":%d,\"peak_fds\":%d,"
-           "\"workers_remaining\":%d,\"probes_remaining\":%d,\"reservations_remaining\":%d,\"owned_fds_remaining\":%d}\n",
+           "\"workers_remaining\":%d,\"probes_remaining\":%d,\"reservations_remaining\":%d,\"owned_fds_remaining\":%d,\"fallback_connection_closes\":%d}\n",
            accepted, opened, closed_total, direct_rejected, probe_rejected, direct_admitted, probe_started, promoted,
            requests_completed, clean_closed, timeout_closed, protocol_closed, error_closed, reclaimed, shutdown_closed,
            phase_timeouts[REQUEST_HEADER], phase_timeouts[REQUEST_BODY], phase_timeouts[REQUEST_WRITE], phase_timeouts[REQUEST_IDLE],
            probe_timeouts, lifetime_timeouts, peak_workers, peak_probes, peak_tasks, peak_fds,
-           live_workers, live_probes, reservations, owned_remaining);
+           live_workers, live_probes, reservations, owned_remaining, fallback_closes);
     return failed ? 1 : 0;
 }

@@ -8,7 +8,7 @@ void __real_ut_mark(const char *label);
 
 void __wrap_ut_mark(const char *label) {
     __real_ut_mark(label);
-    if (!label || (strcmp(label, "phase:1:body") && strcmp(label, "connection_closed:1"))) return;
+    if (!label || (strcmp(label, "phase:1:body") && strcmp(label, "phase:1:header"))) return;
     const char *channel = getenv("UT_TEST_EVENT_FD");
     if (!channel) return;
     char *end;

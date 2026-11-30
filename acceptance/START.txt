@@ -1,0 +1,13 @@
+openEuler 参赛验收
+
+1. 在 openEuler 客户机用普通用户操作。需要 GCC、make、Python 3.8+、tar、gzip、coreutils 和 unzip。
+   只有缺少这些工具时才需要安装，例如 sudo dnf install -y gcc make python3 glibc-devel tar gzip coreutils unzip。
+2. 把整个 ZIP 复制到客户机，解压至一个新目录。进入解压后的项目根目录，运行
+   bash acceptance/run-openeuler.sh
+3. 脚本依次执行 make check-linux 和 make admission-demo，保留退出状态、环境、日志及实际生成的 CSV 和 JSON。
+   把终端最后显示的 results/contest-*.tar.gz 带回。开始采集后的失败也会归档。依赖或新目录检查失败时，按终端提示修正后再运行。
+   验收以 acceptance.json 中 passed 为 true 为准。校验器会读取四份基础轨迹和摘要，并逐组核对九组准入轨迹、配置和计数。复查时可用 python3 acceptance/verify.py <解包后的证据目录>。
+4. 提供一份相同的源码 ZIP 给未参与开发的同学。请他在自己的新目录运行并填写 acceptance/student-record.txt。
+   复现前指引他阅读 docs/ADMISSION_DEMO.md 第 1 至 4 节，先写预测，完成后再核对文末参考答案。
+5. 这个 ZIP 记录的是本地源码快照，因此没有 .git。用 source-version.txt 和
+   source-manifest.sha256 核对版本，不必执行指南中的 git 命令。

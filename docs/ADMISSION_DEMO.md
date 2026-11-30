@@ -13,8 +13,8 @@
 在准备好 GCC、make 和 Python 3.8+ 的 openEuler 终端，从仓库根目录运行以下命令。把版本与环境信息留在复现记录里。
 
 ```sh
-git rev-parse HEAD
-git status --short
+# Git 克隆记录提交；参赛 ZIP 记录源码清单摘要
+if test -d .git; then git rev-parse HEAD; git status --short; else cat source-version.txt; fi
 cat /etc/os-release
 make admission-demo
 ```
@@ -30,11 +30,11 @@ make admission-demo
 1. **等待与调度。** 在阶段策略轨迹中找到连接 1 的 `phase:1:header`，再找同一任务的 `wait_io / read_eagain`。指出它等待期间哪个任务得到执行，用 `running` 事件作证。
 2. **准入差异。** 对照三份 JSON 的 `direct_rejected`、`probe_rejected`、`reclaimed` 和 `requests_completed`。每种策略至少引用一条 CSV 事件，解释预测与观察相符或不同的原因。
 3. **资源交接。** 在阶段策略轨迹中，按顺序找出连接 2 请求就绪、连接 1 被取消和关闭、旧任务返回、探测任务转为处理任务、请求完成。回答为什么仅看到 `cancel` 还不能断定容量已经可用。
-4. **退出检查。** 核对 JSON 的 `workers_remaining`、`probes_remaining`、`reservations_remaining` 和 `owned_fds_remaining` 均为 0。
+4. **退出检查。** 先查 JSON 中的 `counters.fallback_connection_closes`。它统计任务退出后仍需主程序兜底关闭的连接，正常为 0。再核对 `counters` 中的 `workers_remaining`、`probes_remaining`、`reservations_remaining` 和 `owned_fds_remaining` 均为 0。
 
 ## 4. 验证策略的代价
 
-六次运行使用同一个发送计划。慢客户端先发送完整长度头和一个请求体字节，等测试版服务发出进入请求体阶段的标记后开始计时。慢客户端独立地在 350 ms 时尝试补发余下请求体。第二个客户端计划在 150 ms 或 550 ms 时尝试连接。短超时基线和晚到用例还会等待旧连接关闭，确保新连接实际到达空闲处理槽。测试随后用 CSV 验证顺序。观察通道只存在于同步测试版，两种策略都使用同一测试版。
+六次运行使用同一个发送计划。慢客户端先发送完整长度头和一个请求体字节，等测试版服务发出进入请求体阶段的标记后开始计时。慢客户端独立地在 350 ms 时尝试补发余下请求体。第二个客户端计划在 150 ms 或 550 ms 时尝试连接。两端都按自己的计划尝试发送或连接。测试先比较两端实际尝试的时间，再用服务端 CSV 核对接收、关闭与准入的先后。机器繁忙导致顺序颠倒时，这次实验标为失败，保留样本后在新目录重跑。观察通道只存在于同步测试版，两种策略都使用同一测试版。
 
 JSON 的 `client_observations` 保存客户端计划时间、实际开始尝试的时间、收到的字节数、结束方式和是否收到并校验完整响应。验收预期无响应时，要求连接已关闭且未收到响应字节。
 
@@ -55,7 +55,7 @@ JSON 的 `client_observations` 保存客户端计划时间、实际开始尝试�
 | 环境与版本 | 系统版本、Git 提交、工作区状态、命令和输出目录 |
 | 三种策略 | 各自的预测、观察到的四项计数、支撑判断的 CSV 事件 |
 | 等待与调度 | 等待中的任务、随后得到执行的任务，以及对应事件 |
-| 取消与交接 | 从请求就绪到响应完成的事件顺序，四项退出计数 |
+| 取消与交接 | 从请求就绪到响应完成的事件顺序，兜底关闭次数和四项退出计数 |
 | 策略取舍 | 六次慢请求实验中收到完整响应的客户端、回收与超时原因，以及对应证据 |
 | 复现过程 | 完成用时、卡住的位置、实际获得的提示 |
 

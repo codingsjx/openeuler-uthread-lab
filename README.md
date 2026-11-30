@@ -2,9 +2,11 @@
 
 一个可在 openEuler 中构建、运行的 C 系统原型，研究慢连接占满有限并发容量时，如何按可解释策略接收新请求、取消等待并回收资源。保留调度与 I/O 教学演示，并提供 TCP 服务和本地并发诊断台。
 
-2026-11-17：新增有界请求协议服务。完整请求、请求阶段期限和独立探测任务替代“收到过字节就算进展”的判断，支持同一运行时、同一资源预算下的三种策略切换。原 echo 示例继续保留，历史性能数据不用于证明新服务的收益。
+## 参赛演示
 
-2026-11-15：已加入两种可切换的准入策略、带代次校验的协作取消、栈保护页和轨迹诊断界面。特色是把资源控制决策与实际执行轨迹连起来；不主张发明协程，也不宣称生产可用、通用加速或获奖保证。
+**一个等待 I/O 的旧任务被取消后，新的请求什么时候可以接管它的处理槽？** 在一个处理槽、两个探测槽的条件下，三个准入策略面对同一个未完整请求。学生先预测，再从 CSV 找到旧任务恢复、关闭、退出和新请求获准处理的顺序。第二组实验把旧连接换成合法慢请求，观察主动回收和固定期限分别牺牲了谁。
+
+下载本分支的 [openEuler 参赛包](competition/openeuler-competition-acceptance.zip)，在 openEuler 的空目录解压并运行 `bash acceptance/run-openeuler.sh`。脚本输出证据包路径。评审核对 `acceptance.json` 后，可用 [诊断台](tools/trace_viewer.html) 打开 `admission/request-phase-aware.csv`，对照 [实验指南](docs/ADMISSION_DEMO.md) 查看旧任务的 `done` 与新请求的 `probe_promoted`。教学复现请先填写包内的预测栏。[参赛设计与证据说明](docs/COMPETITION_REPORT.md)给出了历史样本的具体行号和九组实验的核对方法。
 
 ![并发诊断台：真实功能用例中的请求头阶段回收](docs/request-phase-viewer.png)
 
@@ -34,7 +36,7 @@
 # 仅安装依赖时需要 sudo
 sudo dnf install -y git gcc make python3 glibc-devel
 
-git clone https://github.com/codingsjx/openeuler-uthread-lab.git
+git clone --branch feature/competition-acceptance https://github.com/codingsjx/openeuler-uthread-lab.git
 cd openeuler-uthread-lab
 make
 make check

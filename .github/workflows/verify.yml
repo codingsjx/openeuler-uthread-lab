@@ -8,6 +8,10 @@ on:
       - 'tests/**'
       - 'tools/**'
       - 'scripts/**'
+      - 'acceptance/**'
+      - 'competition/**'
+      - 'docs/**'
+      - 'README.md'
       - 'benchmarks/**'
       - 'Makefile'
       - '.gitattributes'
@@ -20,6 +24,10 @@ on:
       - 'tests/**'
       - 'tools/**'
       - 'scripts/**'
+      - 'acceptance/**'
+      - 'competition/**'
+      - 'docs/**'
+      - 'README.md'
       - 'Makefile'
       - '.github/workflows/**'
   workflow_dispatch:
@@ -84,11 +92,34 @@ jobs:
           gpgcheck=1
           gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openEuler
           REPO
-          dnf --setopt=reposdir=/tmp/ci-repos --setopt=timeout=20 --setopt=retries=1 install -y gcc make python3 glibc-devel git
-      - name: Unified functional suite
+          dnf --setopt=reposdir=/tmp/ci-repos --setopt=timeout=20 --setopt=retries=1 install -y gcc make python3 glibc-devel git tar gzip
+      - name: Validate the published classroom ZIP on openEuler
+        env:
+          CFLAGS: -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror
         run: |
-          mkdir -p results
-          TRACE_TEST_ARTIFACT_DIR=results/functional-traces make check-linux CFLAGS='-O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror' > results/ci-functional.log 2>&1
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          python3 scripts/package_competition.py --check
+          mkdir -p results/competition-run
+          python3 -m zipfile -e competition/openeuler-competition-acceptance.zip results/competition-run
+          bash results/competition-run/acceptance/run-openeuler.sh
+          python3 tests/test_competition_evidence.py results/competition-run/results/contest-*.tar.gz
+      - name: Retain classroom evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: competition-acceptance-openEuler-${{ github.sha }}
+          path: results/competition-run/results/contest-*.tar.gz
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Collect functional logs and traces
+        if: always()
+        run: |
+          for dir in results/competition-run/results/contest-*; do
+            if [ -d "$dir" ]; then
+              [ ! -f "$dir/check-linux.log" ] || cp "$dir/check-linux.log" results/ci-functional.log
+              [ ! -d "$dir/check-traces" ] || cp -r "$dir/check-traces" results/functional-traces
+            fi
+          done
       - name: Socket service and lifecycle evidence
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.measurements }}
         run: make service-check CFLAGS='-O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror' > results/ci-service.log 2>&1
