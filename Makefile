@@ -4,7 +4,7 @@ CPPFLAGS += -Iinclude
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic
 
-.PHONY: all check check-linux check-functional viewer-check request-check benchmark report perf-check wait-perf-check service-check tcp-check clean
+.PHONY: all check check-linux check-functional viewer-check request-check admission-demo benchmark report perf-check wait-perf-check service-check tcp-check clean
 all: build/demo build/test_runtime build/test_trace_limit build/test_wait_registry build/benchmark build/tcp_echo build/request_server
 build:
 	mkdir -p build
@@ -15,18 +15,26 @@ build/test_runtime: src/uthread.c tests/test_runtime.c include/uthread.h | build
 build/test_trace_limit: src/uthread.c tests/test_trace_limit.c include/uthread.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DUT_TRACE_LIMIT=16 src/uthread.c tests/test_trace_limit.c -o $@
 build/test_wait_registry: src/uthread.c tests/test_wait_registry.c include/uthread.h | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c tests/test_wait_registry.c -Wl,--wrap=poll,--wrap=__poll_chk -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c tests/test_wait_registry.c -Wl,--wrap=poll,--wrap=__poll_chk,--wrap=clock_gettime -o $@
 build/test_write: src/uthread.c tests/test_write.c include/uthread.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c tests/test_write.c -Wl,--wrap=poll,--wrap=__poll_chk,--wrap=accept4 -o $@
 build/tcp_echo: src/uthread.c examples/tcp_echo.c include/uthread.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c examples/tcp_echo.c -o $@
 build/request_server: src/uthread.c examples/request_server.c examples/request_policy.c include/uthread.h include/request_policy.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c examples/request_server.c examples/request_policy.c -o $@
+build/request_server_sync: src/uthread.c examples/request_server.c examples/request_policy.c tests/request_trace_sync.c include/uthread.h include/request_policy.h | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -Wl,--wrap=ut_mark -o $@
 build/test_request_policy: examples/request_policy.c tests/test_request_policy.c include/request_policy.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) examples/request_policy.c tests/test_request_policy.c -o $@
-request-check: build/request_server build/test_request_policy
+request-check: build/request_server build/request_server_sync build/test_request_policy
 	./build/test_request_policy
 	python3 -m unittest discover -s tests -p test_request_server.py -v
+admission-demo: build/request_server build/request_server_sync
+	@mkdir -p results
+	@folder=$$(mktemp -d results/admission-demo.XXXXXX) && \
+		printf 'Admission demo artifacts: %s\n' "$$folder" && \
+		TRACE_TEST_ARTIFACT_DIR="$$folder" python3 -m unittest discover -s tests -p test_request_server.py \
+			-k test_partial_header_three_policies -k test_slow_body_capacity_tradeoff -v
 check-linux: check tcp-check request-check
 	python3 -m unittest discover -s tests -p test_reporting.py -v
 viewer-check:
@@ -72,7 +80,7 @@ perf-check: all build/benchmark-baseline build/scheduler-baseline build/schedule
 wait-perf-check: all build/scheduler-round1 build/scheduler-optimized build/wait-round1 build/wait-optimized
 	python3 scripts/measure_wait_optimization.py
 clean:
-	rm -f build/request_server build/test_request_policy
+	rm -f build/request_server build/request_server_sync build/test_request_policy
 	rm -f build/test_cancel
 	rm -f build/test_dynamic
 	rm -f build/tcp_echo build/test_write

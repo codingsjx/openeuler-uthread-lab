@@ -10,7 +10,7 @@
 
 图中数据来自 CI 的功能用例，不是性能测量。界面支持本地导入 CSV、按事件播放、任务筛选和决策定位，见 [诊断台](tools/trace_viewer.html)。GitHub 不执行 HTML，需下载整个仓库或 ZIP 后打开该文件。
 
-参赛准备见 [推进清单](docs/COMPETITION_PLAN.md)。另有历史 [socket 场景及生命周期验证](docs/SERVICE_VALIDATION.md)，运行 `make service-check`。
+参赛准备见 [推进清单](docs/COMPETITION_PLAN.md)。在 openEuler 上运行 `make admission-demo`，可对照三种准入策略，以及同一个合法慢请求在两种到达顺序下的结果。命令导出轨迹与计数，步骤见 [用户级线程调度与慢连接隔离实验](docs/ADMISSION_DEMO.md)。另有历史 [socket 场景及生命周期验证](docs/SERVICE_VALIDATION.md)，运行 `make service-check`。
 
 **先确认你要看什么：本仓库是用户级线程专题项目；全部 24 项课程作业另有独立实验包。** 课程包的基础任务、拓展验收和开源贡献状态见 [课程实验入口](docs/COURSE_STATUS.md)。
 

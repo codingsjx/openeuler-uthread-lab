@@ -32,6 +32,9 @@ int ut_get_task_info(struct ut_task_handle handle, struct ut_task_info *info);
 int ut_run(void);
 void ut_yield(void);
 /* fd must already be O_NONBLOCK; timeout_ms >= 0, or -1 for no deadline.
+ * The deadline bounds waiting. If poll reports readiness and expiry in the
+ * same pass, the task may retry the I/O once scheduled. Use a separate
+ * application deadline for a whole request.
  * Caller owns fd lifetime. Do not close/dup2/reuse a waited fd from another
  * task: cancel its owner and let that task finish cleanup first. Task handle
  * generations do not protect recycled kernel descriptor numbers. */

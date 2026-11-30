@@ -5,12 +5,27 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef NDEBUG
 #error Tests require assertions
 #endif
 static int pipes[2][2], finished, expired, max_fds, two_ready, repolled;
 static int sequence[96], sequence_count, ids[32];
+static int use_test_clock;
+static long test_time_ns;
+static unsigned clock_samples_before, clock_samples_at_deadline;
+enum { BOUNDARY_TIMEOUT_MS = 5, BOUNDARY_TIMEOUT_NS = BOUNDARY_TIMEOUT_MS * 1000000 };
+int __real_clock_gettime(clockid_t, struct timespec *);
+int __wrap_clock_gettime(clockid_t clock, struct timespec *time) {
+    if (clock != CLOCK_MONOTONIC || !use_test_clock)
+        return __real_clock_gettime(clock, time);
+    if (test_time_ns == 0) clock_samples_before++;
+    if (test_time_ns == BOUNDARY_TIMEOUT_NS) clock_samples_at_deadline++;
+    *time = (struct timespec){.tv_sec = 1, .tv_nsec = test_time_ns};
+    return 0;
+}
+
 int __real_poll(struct pollfd *, nfds_t, int);
 int __real___poll_chk(struct pollfd *, nfds_t, int, size_t);
 /* Inspect the actual system-call arguments, then use real kernel I/O. */
@@ -51,6 +66,18 @@ static void long_reader(void *arg) {
     assert(ut_read(pipes[0][0],&byte,1,3000)==1 && byte=='X');
     finished++;
 }
+static void boundary_reader(void *arg) {
+    (void)arg;
+    char byte;
+    assert(ut_read(pipes[0][0], &byte, 1, BOUNDARY_TIMEOUT_MS) == 1 && byte == 'B');
+    finished++;
+}
+static void boundary_writer(void *arg) {
+    (void)arg;
+    assert(clock_samples_before > 0);
+    assert(write(pipes[0][1], "B", 1) == 1);
+    test_time_ns = BOUNDARY_TIMEOUT_NS;
+}
 static void delayed_writer(void *arg) {
     (void)arg;
     while(!expired)ut_yield();
@@ -81,6 +108,17 @@ int main(void) {
     assert(ut_spawn(delayed_writer,NULL)>=0 && ut_run()==0);
     assert(finished==2 && max_fds==1);
     cleanup(1);
+    test_time_ns = 0;
+    use_test_clock = 1;
+    prepare(1);
+    /* Initialization also reads the clock. Count only the boundary exercise. */
+    clock_samples_before = clock_samples_at_deadline = 0;
+    assert(ut_spawn(boundary_reader, NULL) >= 0);
+    assert(ut_spawn(boundary_writer, NULL) >= 0);
+    assert(ut_run() == 0 && finished == 1 && max_fds == 1);
+    assert(clock_samples_at_deadline > 0);
+    use_test_clock = 0;
+    cleanup(1);
     prepare(2);
     int a=0,b=1;
     assert(ut_spawn(separate_reader,&a)>=0 && ut_spawn(separate_reader,&b)>=0);
@@ -97,6 +135,6 @@ int main(void) {
     for(int i=0;i<96;i++)assert(sequence[i]==i%32);
     finished=0;assert(ut_spawn(empty_task,NULL)==0);
     assert(ut_run()==0 && finished==1);ut_destroy();
-    puts("PASS: shared-fd deadline isolation, compacted ready groups, POLLNVAL, bit 31 wrap, reused slots");
+    puts("PASS: shared-fd deadline isolation, readiness at deadline, compacted ready groups, POLLNVAL, bit 31 wrap, reused slots");
     return 0;
 }

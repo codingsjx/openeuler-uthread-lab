@@ -1,5 +1,7 @@
 """Protocol, admission and ownership regression checks; no performance claims."""
 import contextlib
+import csv
+import errno
 import json
 import selectors
 import socket
@@ -12,27 +14,56 @@ import os
 import shutil
 import tempfile
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def keep_trace(path, policy):
-    destination = os.environ.get('TRACE_TEST_ARTIFACT_DIR')
-    if destination:
-        folder = Path(destination)
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, folder/('request-'+policy+'.csv'))
+@contextlib.contextmanager
+def admission_artifacts(path, name):
+    evidence = {'status': 'failed', 'configuration': None, 'counters': None}
+    try:
+        yield evidence
+        evidence['status'] = 'passed'
+    except Exception as error:
+        evidence['failure'] = f'{type(error).__name__}: {error}'
+        raise
+    finally:
+        destination = os.environ.get('TRACE_TEST_ARTIFACT_DIR')
+        if destination:
+            folder = Path(destination)
+            folder.mkdir(parents=True, exist_ok=True)
+            stem = 'request-' + name
+            if path.is_file():
+                shutil.copyfile(path, folder / (stem + '.csv'))
+            (folder / (stem + '.json')).write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf-8')
+
+
+def capture_server_exit(evidence, process, output, errors):
+    evidence['exit_code'] = process.returncode
+    if errors:
+        evidence['stderr'] = errors
+    try:
+        evidence['counters'] = json.loads(output)
+    except json.JSONDecodeError:
+        evidence['stdout'] = output
 
 
 @contextlib.contextmanager
-def server(**options):
+def server(evidence=None, event_socket=None, **options):
     configuration = {'port': 0, 'limit': 1, 'capacity': 2, 'probes': 2,
                      'header-ms': 3000, 'body-ms': 3000, 'response-ms': 3000,
                      'idle-ms': 3000, 'lifetime-ms': 20000, 'stall-ms': 10}
     configuration.update({key.replace('_', '-'): value for key, value in options.items()})
-    command = [str(ROOT/'build/request_server'), *['--'+k+'='+str(v) for k, v in configuration.items()]]
-    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    binary = 'request_server_sync' if event_socket is not None else 'request_server'
+    command = [str(ROOT / 'build' / binary), *['--'+k+'='+str(v) for k, v in configuration.items()]]
+    event_options = {}
+    if event_socket is not None:
+        fd = event_socket.fileno()
+        event_options = {'pass_fds': (fd,), 'env': {**os.environ, 'UT_TEST_EVENT_FD': str(fd)}}
+    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, **event_options)
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
@@ -42,6 +73,9 @@ def server(**options):
         if not line:
             raise RuntimeError(process.stderr.read())
         ready = json.loads(line)
+        if evidence is not None:
+            evidence['configuration'] = ready
+            evidence['policy'] = ready['policy']
         yield process, ('127.0.0.1', ready['port']), ready
     finally:
         if process.poll() is None:
@@ -51,6 +85,8 @@ def server(**options):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if evidence is not None and 'exit_code' not in evidence:
+            capture_server_exit(evidence, process, *process.communicate())
         process.stdout.close()
         process.stderr.close()
 
@@ -67,8 +103,12 @@ def exact(connection, size):
 
 def request(connection, payload):
     connection.sendall(struct.pack('!I', len(payload)) + payload)
+    return read_response(connection, len(payload))
+
+
+def read_response(connection, expected_size):
     size, = struct.unpack('!I', exact(connection, 4))
-    if size != len(payload):
+    if size != expected_size:
         raise AssertionError('Response length mismatch')
     return exact(connection, size)
 
@@ -86,9 +126,108 @@ def finish_client(connection):
         raise AssertionError('Unexpected bytes after response')
 
 
+def send_final_bytes(connection, data):
+    try:
+        connection.sendall(data)
+        connection.shutdown(socket.SHUT_WR)
+    except OSError as error:
+        if error.errno not in (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN):
+            raise
+
+
+def wait_for_event(observer, label):
+    deadline = time.monotonic() + 5
+    while (remaining := deadline - time.monotonic()) > 0:
+        observer.settimeout(remaining)
+        try:
+            if observer.recv(48) == label:
+                return
+        except socket.timeout:
+            break
+    raise TimeoutError(f'Server did not emit {label.decode()}')
+
+
+def wait_until(start, offset_ms):
+    time.sleep(max(0, start + offset_ms / 1000 - time.monotonic()))
+
+
+def send_slow_remainder(connection, data, start, planned_ms, observation):
+    wait_until(start, planned_ms)
+    observation['attempted_ms'] = round((time.monotonic() - start) * 1000, 3)
+    send_final_bytes(connection, data)
+
+
+def observe_response(connection, payload):
+    expected = struct.pack('!I', len(payload)) + bytes(byte ^ 0x5a for byte in payload)
+    data = bytearray()
+    end = 'extra_bytes'
+    while len(data) <= len(expected):
+        try:
+            chunk = connection.recv(len(expected) + 1 - len(data))
+        except ConnectionResetError:
+            end = 'reset'
+            break
+        except socket.timeout:
+            end = 'timeout'
+            break
+        if not chunk:
+            end = 'eof'
+            break
+        data.extend(chunk)
+    return {'received_full_response': data == expected, 'received_bytes': len(data), 'connection_end': end}
+
+
 class RequestTests(unittest.TestCase):
-    def finish(self, process, ready):
+    def read_admission_trace(self, path):
+        with path.open(encoding='utf-8', newline='') as stream:
+            events = list(csv.DictReader(stream))
+        self.assertTrue(events, 'Empty admission trace')
+        self.assertFalse(any(row['event'] in ('overwritten', 'dropped') for row in events),
+                         'The admission lesson requires a complete trace')
+        return events
+
+    def assert_admission_trace(self, path, policy, victim_phase='header'):
+        events = self.read_admission_trace(path)
+        marks = [(row['event'], row['detail']) for row in events]
+        if policy == 'reject':
+            self.assertIn(('mark', 'capacity_reject:2'), marks)
+            self.assertNotIn(('mark', 'probe_started:2'), marks)
+            return
+
+        expected = [('mark', 'probe_started:2'), ('mark', 'request_ready:2')]
+        if policy == 'byte-stalled':
+            expected.append(('mark', 'probe_rejected:2'))
+        else:
+            expected.extend([
+                ('mark', f'victim_phase:1:{victim_phase}'), ('cancel', 'cancel_requested'),
+                ('mark', 'reclaim:1>2'), ('mark', 'connection_closed:1'),
+                ('mark', 'probe_promoted:2'), ('mark', 'request_complete:2'),
+            ])
+
+        position = 0
+        for entry in expected:
+            self.assertIn(entry, marks[position:], f'{policy}: missing or out of order')
+            position = marks.index(entry, position) + 1
+
+        if policy == 'phase-aware':
+            phase = marks.index(('mark', f'phase:1:{victim_phase}'))
+            request_ready = marks.index(('mark', 'request_ready:2'))
+            closed = marks.index(('mark', 'connection_closed:1'))
+            promoted = marks.index(('mark', 'probe_promoted:2'))
+            cancelled = marks.index(('cancel', 'cancel_requested'))
+            victim_task = events[closed]['tid']
+            self.assertEqual(events[cancelled]['tid'], victim_task)
+            self.assertTrue(any(row['tid'] == victim_task and row['event'] == 'wait_io'
+                                for row in events[phase + 1:request_ready]),
+                            'The victim must have waited for I/O before the new request was ready')
+            self.assertTrue(any(row['tid'] == victim_task and row['event'] == 'done'
+                                for row in events[closed + 1:promoted]),
+                            'The victim must return before the probe takes its slot')
+
+    def finish(self, process, ready, evidence=None):
         output, errors = process.communicate(timeout=10)
+        if evidence is not None:
+            capture_server_exit(evidence, process, output, errors)
         self.assertEqual(process.returncode, 0, errors)
         result = json.loads(output.strip())
         self.assertEqual(result['accepted'], result['opened'] + result['direct_rejected'])
@@ -162,7 +301,9 @@ class RequestTests(unittest.TestCase):
         for admission in ('reject', 'byte-stalled', 'phase-aware'):
             with self.subTest(admission=admission), tempfile.TemporaryDirectory() as temporary:
                 trace = Path(temporary)/'request.csv'
-                with server(limit=2, capacity=1, admission=admission, trace=trace) as (process, address, ready):
+                with admission_artifacts(trace, admission) as evidence, server(
+                    evidence=evidence, limit=2, capacity=1, admission=admission, trace=trace,
+                ) as (process, address, ready):
                     with socket.create_connection(address, timeout=5) as partial:
                         partial.sendall(b'\0')
                         time.sleep(0.08)
@@ -179,10 +320,82 @@ class RequestTests(unittest.TestCase):
                                 self.assertTrue(closed(newcomer))
                                 partial.shutdown(socket.SHUT_WR)
                                 self.assertTrue(closed(partial))
-                    result = self.finish(process, ready)
+                    result = self.finish(process, ready, evidence)
                     self.assertEqual(result['reclaimed'], int(admission == 'phase-aware'))
                     self.assertEqual(result['requests_completed'], int(admission == 'phase-aware'))
-                keep_trace(trace, admission)
+                    self.assertEqual(result['direct_rejected'], int(admission == 'reject'))
+                    self.assertEqual(result['probe_rejected'], int(admission == 'byte-stalled'))
+                    self.assert_admission_trace(trace, admission)
+
+    def test_slow_body_capacity_tradeoff(self):
+        payload = b'slow'
+        slow_at = 350
+        cases = (
+            ('phase-aware', 3000, 550, True, True, 0, 0),
+            ('phase-aware', 3000, 150, False, True, 1, 0),
+            ('reject', 3000, 550, True, True, 0, 0),
+            ('reject', 3000, 150, True, False, 0, 0),
+            ('reject', 60, 550, False, True, 0, 1),
+            ('reject', 60, 150, False, True, 0, 1),
+        )
+        for policy, body_ms, fast_at, slow_ok, fast_ok, reclaimed, timeouts in cases:
+            timing = 'early' if fast_at < slow_at else 'late'
+            scenario = f'slow-body-{policy}-{body_ms}ms-{timing}'
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                trace = Path(temporary) / 'request.csv'
+                with admission_artifacts(trace, scenario) as evidence:
+                    observations = {'slow': {'scheduled_ms': slow_at},
+                                    'newcomer': {'scheduled_ms': fast_at}}
+                    evidence['client_observations'] = observations
+                    observer, event_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+                    with observer, event_socket, server(
+                        evidence=evidence, event_socket=event_socket, limit=2, capacity=1,
+                        admission=policy, body_ms=body_ms, trace=trace,
+                    ) as (process, address, ready):
+                        with socket.create_connection(address, timeout=5) as slow:
+                            slow.sendall(struct.pack('!I', len(payload)) + payload[:1])
+                            wait_for_event(observer, b'phase:1:body')
+                            start = time.monotonic()
+                            with ThreadPoolExecutor(max_workers=1) as executor:
+                                slow_send = executor.submit(send_slow_remainder, slow, payload[1:],
+                                                            start, slow_at, observations['slow'])
+                                if timeouts or timing == 'late':
+                                    wait_for_event(observer, b'connection_closed:1')
+                                wait_until(start, fast_at)
+                                observations['newcomer']['attempted_ms'] = round((time.monotonic() - start) * 1000, 3)
+                                with socket.create_connection(address, timeout=5) as newcomer:
+                                    send_final_bytes(newcomer, struct.pack('!I', 1) + b'B')
+                                    observations['newcomer'].update(observe_response(newcomer, b'B'))
+                                slow_send.result()
+                            observations['slow'].update(observe_response(slow, payload))
+                        result = self.finish(process, ready, evidence)
+
+                    for client, expected in (('slow', slow_ok), ('newcomer', fast_ok)):
+                        actual = observations[client]
+                        self.assertIn(actual['connection_end'], ('eof', 'reset'), actual)
+                        self.assertEqual(actual['received_full_response'], expected, actual)
+                        if not expected:
+                            self.assertEqual(actual['received_bytes'], 0, actual)
+                    self.assertEqual(result['accepted'], 2)
+                    self.assertEqual(result['reclaimed'], reclaimed)
+                    self.assertEqual(result['requests_completed'], slow_ok + fast_ok)
+                    self.assertEqual(result['direct_rejected'], int(not fast_ok))
+                    self.assertEqual(result['timeout_closed'], timeouts)
+                    self.assertEqual(result['body_timeouts'], timeouts)
+                    if reclaimed:
+                        self.assert_admission_trace(trace, 'phase-aware', victim_phase='body')
+                    events = self.read_admission_trace(trace)
+                    marks = [row['detail'] for row in events if row['event'] == 'mark']
+                    self.assertEqual('request_complete:1' in marks, slow_ok)
+                    self.assertEqual('request_complete:2' in marks, fast_ok)
+                    self.assertEqual('phase_timeout:1:body' in marks, bool(timeouts))
+                    if timeouts or timing == 'late':
+                        close_reason = 'phase_timeout:1:body' if timeouts else 'request_complete:1'
+                        self.assertLess(marks.index(close_reason), marks.index('connection_closed:1'))
+                        self.assertLess(marks.index('connection_closed:1'), marks.index('connection_admitted:2'))
+                    elif not fast_ok:
+                        self.assertLess(marks.index('phase:1:body'), marks.index('capacity_reject:2'))
+                        self.assertLess(marks.index('capacity_reject:2'), marks.index('request_complete:1'))
 
     def test_silent_probe_does_not_hold_up_ready_probe(self):
         with server(limit=3, capacity=1, probes=2, header_ms=2000) as (process, address, ready):
