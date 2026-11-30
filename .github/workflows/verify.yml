@@ -79,7 +79,6 @@ jobs:
     container:
       image: openeuler/openeuler:24.03-lts-sp3
     steps:
-      - uses: actions/checkout@v4
       - name: Install build tools
         timeout-minutes: 5
         run: |
@@ -93,6 +92,7 @@ jobs:
           gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-openEuler
           REPO
           dnf --setopt=reposdir=/tmp/ci-repos --setopt=timeout=20 --setopt=retries=1 install -y gcc make python3 glibc-devel git tar gzip
+      - uses: actions/checkout@v4
       - name: Validate the published classroom ZIP on openEuler
         env:
           CFLAGS: -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror
