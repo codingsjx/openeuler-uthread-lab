@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一个处理槽的交接 | proj5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#152c43;font:16px/1.65 system-ui,sans-serif}main{max-width:920px;margin:auto;padding:4vh 18px}header{font:bold 14px monospace;color:#12645f;letter-spacing:1px}h1{font-size:clamp(24px,4vw,38px);margin:16px 0}section{background:white;border:1px solid #dce5ed;border-radius:16px;padding:24px;margin:18px 0}button,select{font:inherit;color:inherit;padding:9px 14px;border-radius:8px;border:1px solid #a5b5c4;background:white;margin:4px;cursor:pointer}button:hover{background:#e4f2f0}button.primary{background:#066761;color:white}button:disabled{opacity:.42;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c2237;color:#a3f6df;padding:18px;border-radius:10px;font-size:16px}progress{width:100%;accent-color:#066761}small,a{color:#455f77}textarea{width:100%;padding:10px;font:inherit}strong{color:#066761}
+</style><main><header>openEuler / PROJ5　·　华中科技大学　做的全队</header>
+<h1>收到取消通知，处理槽就空了吗？</h1>
+一个槽、两个连接。任务 1 读取请求头时停下，任务 2 已经收齐请求。先做预测，再逐行找证据。
+<section><label>如果现在发出取消请求，你预测调度器会先做什么？
+<select id="guess"><option value="">请选择</option><option>立即把处理槽分给任务 2</option><option>唤醒任务 1，等它清理返回</option><option>保持任务 1 等待，直到收到剩余数据</option></select></label>
+<label>预测理由<textarea id="reason" rows="2" placeholder="此时谁还持有连接？"></textarea></label>
+<button class="primary" id="start">锁定预测并回放</button><p role="status" id="note"></p></section>
+<section hidden id="play"><progress max="8" value="1" id="bar"></progress>
+<h2 id="title"></h2><pre id="raw"></pre><p id="explain" aria-live="polite"></p>
+<button id="prev">上一步</button><button id="next" class="primary">下一步</button>
+<button id="fault">切换到错误样例</button>
+<p id="answer"></p></section>
+<section hidden id="end"><h2>复盘与迁移</h2>
+<label>写下支持或推翻预测的两条记录，包括行号和任务号。<textarea id="evidence" rows="2"></textarea></label>如果有两个槽且一个空闲，还必须取消任务 1 吗？引用行号解释单槽与双槽的差别。
+<textarea rows="3" id="why" aria-label="迁移练习答案"></textarea><button id="save">保存本地答题记录</button><small>答题内容只保存在本地。请勿填写个人信息。教师按评分表评阅。</small><p id="saved" role="status"></p></section>
+<small>实测回放 · 2026-12-24 · openEuler 24.03 LTS SP3　<a href="../examples/traces/oe-handoff.csv">原始 CSV</a>　<a href="trace_viewer.html">完整诊断台</a></small>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id);
+const steps=[
+[20,'等待输入','旧任务遇到 EAGAIN，暂时让出 CPU，处理槽仍由它占用。'],
+[32,'探测完成','请求就绪只说明内容完整，探测任务仍未获准处理。'],
+[36,'请求取消','取消指向任务 1。观察下一行：就绪是否等同于退出？'],
+[37,'回到就绪队列','旧任务需要再次被调度，才能执行清理。'],
+[42,'恢复执行','此刻运行的是任务 1。此前的取消请求并未替它完成清理。'],
+[43,'记录连接关闭','连接关闭标记不是任务退出记录，也不是操作系统对 close 成功的独立证明。'],
+[44,'旧任务返回','原任务已经结束。此时需要另一条记录证明究竟谁取得了处理权。'],
+[47,'新任务接管','从取消到准入经过 36 010 − 35 220 = 790 微秒。这是一次观测。']];
+const rows=["2589,1,wait_io,\"read_eagain\"", "35190,2,mark,\"request_ready:2\"", "35220,1,cancel,\"cancel_requested\"", "35222,1,ready,\"cancel_requested\"", "35255,1,running,\"dispatch\"", "35614,1,mark,\"connection_closed:1\"", "35680,1,done,\"function_return\"", "36010,2,mark,\"probe_promoted:2\""];
+let pos=0,bad=false,started,used=false;
+function show(){
+ const [n,title,desc]=steps[pos];
+ el('bar').value=pos+1;el('title').textContent=(pos+1)+' / 8　'+title;
+ el('raw').textContent='CSV #'+n+'   time_us,tid,event,detail\n'+rows[pos];
+ el('explain').textContent=desc;
+ el('prev').disabled=bad||pos===0;el('next').disabled=bad||pos===7;
+ el('end').hidden=pos!==7;el('answer').textContent=pos===7?'第 44 行说明旧任务已退出。第 47 行的 probe_promoted 才直接证明接管。':'';
+ if(bad){
+  el('end').hidden=true;el('answer').textContent='该副本只用于讨论，不写回实验记录。';
+  el('title').textContent='反例 · 提前接管（合成）';
+  el('raw').textContent='将接管移至关闭之前：\n'+rows[4]+'\n35614,2,mark,"probe_promoted:2"\n'+rows[5]+'\n'+rows[6];
+  el('explain').textContent='拒绝：任务 1 仍为槽所有者。即使时间戳相同，也要检查 CSV 内的事件先后。';
+  el('prev').disabled=el('next').disabled=true;
+ }
+ el('fault').textContent=bad?'返回实测轨迹':'切换到错误样例';
+}
+el('start').onclick=()=>{
+ if(!el('guess').value||!el('reason').value.trim()){el('note').textContent='请先选择预测并填写理由。';return}
+ started=new Date();el('note').textContent='首次预测：'+el('guess').value;
+ el('reason').disabled=el('guess').disabled=el('start').disabled=true;el('play').hidden=false;show()
+};
+el('prev').onclick=()=>{pos--;show()};el('next').onclick=()=>{pos++;show()};
+el('fault').onclick=()=>{bad=!bad;used=true;show()};
+el('save').onclick=()=>{
+ if(!el('why').value.trim()||!el('evidence').value.trim()){
+  el('saved').textContent='请先填写证据和迁移回答。';return
+ }
+ const data={sample:'oe-handoff.csv',mode:'guided replay',prediction:el('guess').value,started,
+ reason:el('reason').value,evidence:el('evidence').value,
+ elapsedSeconds:Math.round((Date.now()-started)/1000),exampleViewed:used,transfer:el('why').value};
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ el('saved').textContent='已请求下载 proj5-practice.json，请核对浏览器下载记录。';
+ link.download='proj5-practice.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+</script></html>

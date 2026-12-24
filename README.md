@@ -1,5 +1,14 @@
 # openEuler 用户级并发运行时与请求进展感知的慢连接隔离
 
+**proj5 课程实践案例 · 从阻塞到交接** ｜ 华中科技大学 · 做的全队
+
+沿用本校操作系统实验的用户级线程调度与 I/O 多路复用方向。学生先预测一次阻塞读会冻结哪些任务，再用时间线解释一个已满的服务如何接纳新请求，最后设计反例，检验策略是否误伤正常客户端。
+
+- 课堂入口：下载[源码包](competition/openeuler-competition-acceptance.zip)，解压后双击 [tools/classroom.html](tools/classroom.html)。先写预测，再按行回放，导出作答。见[教师指南与评分量表](docs/TEACHING.md)。
+- 实机复核：在解压目录的 openEuler 终端执行 `bash acceptance/run-openeuler.sh`。对照[实测原始包](results/proj5/oe-1224.tar.gz)的 acceptance.json、handoff.json 和 CSV。原始包单独发布。
+- 离线核验：在完整仓库根目录执行 `python3 tests/test_competition_evidence.py results/proj5/oe-final.tar.gz`。见[实测包版本说明](results/proj5/README.md)。
+- 评审入口：[设计与结果](docs/COMPETITION_REPORT.md) · [演示讲稿](docs/DEMO.md) · [贡献与许可](AI_USAGE.md)。[观看或下载实测讲解](https://github.com/codingsjx/openeuler-uthread-lab/raw/main/competition/demo.mp4)（合成语音）。
+
 一个可在 openEuler 中构建、运行的 C 系统原型，研究慢连接占满有限并发容量时，如何按可解释策略接收新请求、取消等待并回收资源。保留调度与 I/O 教学演示，并提供 TCP 服务和本地并发诊断台。
 
 ## 参赛演示
@@ -26,17 +35,17 @@
 | 早期调度、等待与优化数据 | [第二阶段](docs/STAGE2.md)、[运行时优化](docs/OPTIMIZATION.md)、[等待表优化](docs/WAIT_OPTIMIZATION.md)；均按各自记录版本解读 |
 | 独立的 24 项课程实验包 | [课程实验入口](docs/COURSE_STATUS.md)，不包含在本仓库的克隆中 |
 
-建议队友先运行基本演示，再阅读接口与 TCP 策略。开发分支为 `perf/runtime-overhead`，默认分支作为整合入口；协作修改请使用个人分支与 PR。
+首次使用请先运行基本演示，再阅读接口与 TCP 策略。历史优化分支保留早期测量。
 
 ## 快速开始
 
-已验证的环境是 openEuler 24.03 LTS-SP3 x86_64、GCC 12.3.1、Python 3.11。当前机制版本在 Ubuntu 与 openEuler 容器 CI 中通过编译和功能检查；上述本机工具版本对应历史本机记录。实验要求 Linux、glibc 的 ucontext、C11 编译器、make 和 Python 3；C 程序应在 Linux 客户机终端运行，Windows MinGW 不属于验证环境。
+已验证的环境是 openEuler 24.03 LTS-SP3 x86_64、GCC 12.3.1、Python 3.11。12 月 24 日在虚拟机内用参赛 ZIP 实测。历史容器 CI 的验证范围见推进清单。实验要求 Linux、glibc 的 ucontext、C11 编译器、make 和 Python 3；C 程序应在 Linux 客户机终端运行，Windows MinGW 不属于验证环境。
 
 ```sh
 # 仅安装依赖时需要 sudo
-sudo dnf install -y git gcc make python3 glibc-devel
+sudo dnf install -y git gcc make python3 glibc-devel tar gzip unzip coreutils
 
-git clone --branch feature/competition-acceptance https://github.com/codingsjx/openeuler-uthread-lab.git
+git clone --branch main https://github.com/codingsjx/openeuler-uthread-lab.git
 cd openeuler-uthread-lab
 make
 make check
@@ -287,4 +296,5 @@ python3 -m unittest discover -s tests -p test_reporting.py -v
 | 事件驱动冒烟断言偶发失败 | 检查原始轨迹和负载；输入可能因严重调度延迟提前到达，不能删掉失败日志后宣称成功 |
 | 找不到 24 项课程脚本 | 当前仓库是专题项目；课程脚本位于独立课程实验包，见课程入口 |
 
-后续工作是增加真实服务负载、长期资源回收检查与教学演示，再整理正式技术报告和视频；已有结果不代表完成了全部竞赛交付。
+
+当前限制包括单机回环负载、短时采样及缺少独立课堂测评。

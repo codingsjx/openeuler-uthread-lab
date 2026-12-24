@@ -9,7 +9,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'competition' / 'openeuler-competition-acceptance.zip'
 INPUTS = ('Makefile', 'README.md', 'acceptance', 'benchmarks', 'docs', 'examples',
-          'include', 'scripts', 'src', 'tests', 'tools')
+          'include', 'scripts', 'src', 'tests', 'tools', 'LICENSE', 'LICENSE-DOCS',
+          'competition/*.md', 'competition/check_handoff.py', 'AI_USAGE.md')
 
 
 def sources():

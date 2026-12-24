@@ -36,9 +36,10 @@ admission-demo: build/request_server build/request_server_sync
 		TRACE_TEST_ARTIFACT_DIR="$$folder" python3 -m unittest discover -s tests -p test_request_server.py \
 			-k test_partial_header_three_policies -k test_slow_body_capacity_tradeoff -v
 check-linux: check tcp-check request-check
+	python3 -m unittest discover -s tests -p test_handoff.py -v
 	python3 -m unittest discover -s tests -p test_reporting.py -v
 viewer-check:
-	$(NODE) --test tests/test_trace_core.cjs
+	$(NODE) --test tests/test_trace_core.cjs tests/test_classroom.cjs
 check-functional: check-linux viewer-check
 build/test_dynamic: src/uthread.c tests/test_dynamic.c include/uthread.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/uthread.c tests/test_dynamic.c -o $@

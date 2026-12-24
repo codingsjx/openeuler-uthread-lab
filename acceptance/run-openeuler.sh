@@ -55,4 +55,8 @@ demos=(results/admission-demo.*)
 if (( ${#demos[@]} == 1 )) && [[ -d "${demos[0]}" ]]; then
     cp -a -- "${demos[0]}" "$evidence/admission"
 fi
+# Still write the overall failure verdict if this trace is absent or invalid.
+if ! python3 acceptance/handoff.py "$evidence/admission/request-phase-aware.csv" > "$evidence/handoff.json"; then
+    printf 'null\n' > "$evidence/handoff.json"
+fi
 python3 acceptance/verify.py "$evidence"

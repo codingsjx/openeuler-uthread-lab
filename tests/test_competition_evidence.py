@@ -29,14 +29,18 @@ def check_delivered_archive(archive):
     # Copy just the reviewer inputs to a temporary directory for negative checks.
     with tempfile.TemporaryDirectory() as temp, tarfile.open(archive) as tar:
         out = Path(temp)
-        prefix = Path(archive).name[:-len('.tar.gz')] + '/'
+        # Published copies may be renamed. Select the unique internal evidence root.
+        roots = [m.name for m in tar if m.isfile() and m.name.endswith('/acceptance.json')]
+        if len(roots) != 1 or roots[0].count('/') != 1:
+            raise ValueError('expected a single evidence directory')
+        prefix = roots[0].split('/')[0] + '/'
         for item in tar:
             if not item.isfile() or not item.name.startswith(prefix):
                 continue
             relative = Path(item.name[len(prefix):])
             if relative.is_absolute() or '..' in relative.parts:
                 raise ValueError('unexpected archive path')
-            if relative.parts[0] not in ('admission', 'check-results', 'acceptance.json'):
+            if relative.parts[0] not in ('admission', 'check-results', 'acceptance.json', 'handoff.json'):
                 continue
             path = out / relative
             path.parent.mkdir(exist_ok=True, parents=True)
@@ -49,6 +53,12 @@ def check_delivered_archive(archive):
 
         checks = unittest.TestCase()
         admission = out / 'admission'
+        saved = out / 'handoff.json'
+        if saved.exists():
+            original = saved.read_bytes()
+            saved.write_text('{}')
+            checks.assertTrue(any('saved handoff' in msg for msg in verify(out)))
+            saved.write_bytes(original)
         json_path = admission / 'request-slow-body-reject-60ms-early.json'
         observations = json.loads(json_path.read_text())
         observations['client_observations']['newcomer']['attempted_ms'] = (
@@ -65,7 +75,7 @@ def check_delivered_archive(archive):
         (out / 'check-results' / 'summary.json').unlink()
         with checks.assertRaises(FileNotFoundError):
             check_basics(out / 'check-results')
-    print('PASS: delivered archive and four damaged evidence cases')
+    print('PASS: delivered archive and damaged evidence cases')
 
 
 if __name__ == '__main__':

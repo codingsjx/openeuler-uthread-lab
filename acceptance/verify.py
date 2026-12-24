@@ -5,6 +5,11 @@ import math
 import sys
 from pathlib import Path
 
+if __package__:
+    from .handoff import audit
+else:
+    from handoff import audit
+
 
 def require(condition, message):
     if not condition:
@@ -114,6 +119,14 @@ def verify(folder):
             check_case(folder / 'admission', policy, deadline, arrival)
         except (OSError, ValueError, KeyError, TypeError, csv.Error) as error:
             errors.append(f'{policy}/{deadline}/{arrival or "header"}: {error}')
+    # Older archives have no saved audit. Always recompute from the actual CSV.
+    try:
+        timeline = audit((folder / 'admission' / 'request-phase-aware.csv').read_bytes())
+        report = folder / 'handoff.json'
+        if report.exists():
+            require(read_json(report) == timeline, 'saved handoff differs from CSV')
+    except (OSError, ValueError, csv.Error) as error:
+        errors.append('handoff: ' + str(error))
     return errors
 
 
