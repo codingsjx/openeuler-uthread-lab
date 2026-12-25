@@ -29,6 +29,9 @@ build/test_request_policy: examples/request_policy.c tests/test_request_policy.c
 request-check: build/request_server build/request_server_sync build/test_request_policy
 	./build/test_request_policy
 	python3 -m unittest discover -s tests -p test_request_server.py -v
+.PHONY: admission-sweep
+admission-sweep: build/request_server_sync
+	python3 scripts/admission_sweep.py
 admission-demo: build/request_server build/request_server_sync
 	@mkdir -p results
 	@folder=$$(mktemp -d results/admission-demo.XXXXXX) && \

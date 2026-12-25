@@ -81,5 +81,8 @@ def check_delivered_archive(archive):
 if __name__ == '__main__':
     if len(sys.argv) == 2 and sys.argv[1].endswith('.tar.gz'):
         check_delivered_archive(sys.argv[1])
+        if (ROOT / 'results/proj5/sweep-1225.tar.gz').is_file():
+            import subprocess
+            subprocess.run([sys.executable, str(ROOT / 'tests/test_timing_evidence.py')], check=True)
     else:
         unittest.main()

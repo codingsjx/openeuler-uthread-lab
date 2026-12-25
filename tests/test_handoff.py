@@ -26,6 +26,27 @@ class Handoff(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '重新运行'):
                 audit(b''.join(rows))
 
+    def test_promotion_needs_live_probe_dispatch(self):
+        for filename in ('request-phase-aware.csv', 'oe-handoff.csv'):
+            data = (Path(__file__).resolve().parents[1] / 'examples/traces' / filename).read_bytes()
+            rows = data.splitlines(keepends=True)
+            done = next(i for i, row in enumerate(rows) if b',1,done,' in row)
+            index = next(i for i, row in enumerate(rows) if i > done and b',2,running,' in row)
+            ts = rows[index].split(b',')[0]
+            for kind, replacement in (
+                ('missing', b''),
+                ('wrong_tid', rows[index].replace(b',2,running,', b',0,running,')),
+                ('yielded', rows[index] + ts + b',2,ready,"yield"\n'),
+                ('waiting', rows[index] + ts + b',2,wait_io,"read_eagain"\n'),
+            ):
+                with self.subTest(sample=filename, fault=kind):
+                    altered = b''.join(rows[:index] + [replacement] + rows[index + 1:])
+                    with self.assertRaisesRegex(ValueError, '探测任务未在运行'):
+                        audit(altered)
+            # Tied timestamps remain well ordered by row position.
+            rows[index] = rows[index + 1].split(b',')[0] + b',' + rows[index].split(b',', 1)[1]
+            audit(b''.join(rows))
+
     def test_faults(self):
         original = TRACE.splitlines()
         def index(mark):

@@ -25,7 +25,7 @@ test('prediction, replay, fault toggle and export', async () => {
   fields.reason.value = '理由';
   fields.start.onclick();
   assert.ok(fields.reason.disabled && fields.guess.disabled);
-  for (const n of [20, 32, 36, 37, 42, 43, 44, 47]) {
+  for (const n of [20, 32, 36, 37, 42, 43, 44, 46, 47]) {
     assert.equal(fields.raw.textContent.split('\n')[1], rows[n - 1]);
     assert.equal(fields.end.hidden, n !== 47);
     if (n !== 47) fields.next.onclick();
@@ -33,6 +33,12 @@ test('prediction, replay, fault toggle and export', async () => {
   fields.fault.onclick();
   assert.ok(fields.prev.disabled && fields.next.disabled && fields.end.hidden);
   fields.fault.onclick();
+  assert.ok(!fields.end.hidden);
+  fields.gap.onclick();
+  assert.ok(fields.end.hidden && fields.next.disabled && fields.prev.disabled);
+  assert.match(fields.explain.textContent, /拒绝/);
+  fields.gap.onclick();
+  assert.equal(fields.raw.textContent.split('\n')[1], rows[46]);
   assert.ok(!fields.end.hidden);
   fields.save.onclick();
   assert.equal(saved, undefined);
@@ -43,5 +49,6 @@ test('prediction, replay, fault toggle and export', async () => {
   assert.equal(data.evidence, '证据');
   assert.equal(data.reason, '理由');
   assert.equal(data.transfer, '回答');
+  assert.equal(data.checkedGap, true);
   assert.equal(data.exampleViewed, true);
 });

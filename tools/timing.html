@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>请求完成，处理槽就空了吗？ · proj5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#172e3b;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:32px 18px 56px}header,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font:600 14px monospace;letter-spacing:1px;color:#086153}h1{font-size:clamp(27px,4.3vw,44px);line-height:1.3;margin:35px 0 8px}
+h2{font-size:19px;margin:0 0 12px}p{margin:5px 0 18px}a{color:#075d55}small,footer{color:#4b6061}
+button,select{padding:8px 13px;font:inherit;border:1px solid #a3b9b1;border-radius:7px;background:white;color:inherit;cursor:pointer}
+button:hover,select:hover{border-color:#046652}button:focus-visible,select:focus-visible{outline:3px solid #d77b25}
+button[aria-pressed=true]{color:white;background:#086153}button:disabled{opacity:.4;cursor:default}
+nav,.choices,.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+nav{margin:20px 0}article{padding:22px;background:#fff;border:1px solid #dae2db;border-radius:12px;margin:12px 0}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:10px 5px;border-bottom:1px solid #e5ece9}
+td span{display:block;background:#e8eeec;border-radius:3px;height:6px;margin:4px 10px 0 0}
+td i{display:block;height:6px;background:#138778;border-radius:3px}
+.grid{display:grid;grid-template-columns:1fr 1.3fr;gap:14px}.grid article{min-width:0}
+#log{background:#112d3c;color:#c5efe2;padding:13px;border-radius:8px;overflow:auto;font:14px/1.8 Consolas,monospace;min-height:125px}
+#log div{white-space:pre}#log div:last-child{color:#ffdb8c}#verdict{font-weight:bold;color:#086153}
+#note{padding:12px 16px;background:#fdf3df;border-left:4px solid #cb8829}summary{cursor:pointer}footer{margin-top:20px}
+@media(max-width:760px){.grid{grid-template-columns:1fr;gap:0}article{padding:14px}td,th{font-size:14px}button{padding:7px 10px}}
+</style></head>
+<body><main>
+<header><span>PROJ5　/　华中科技大学 · 做的全队</span><a href="classroom.html">返回单槽交接练习</a></header>
+<h1>请求完成，处理槽就空了吗？</h1>
+<p>旧客户端计划在 350 ms 补齐请求体。切换新客户端的连接时刻，看看谁能收到完整响应。</p>
+<nav id="times" aria-label="新客户端计划连接时刻"></nav>
+<article><h2 id="summary"></h2>
+<table><thead><tr><th>策略与请求体期限</th><th>旧请求成功</th><th>新请求成功</th><th>双方成功</th></tr></thead><tbody id="counts"></tbody></table>
+<small>每格为独立启动服务后收到完整响应的次数。同一行的两类成功可以重叠。</small></article>
+<div class="grid">
+<article><h2>01　选取一轮实验</h2>
+<div class="choices"><label>策略 <select id="policy"></select></label><label>轮次 <select id="trial"></select></label></div>
+<p id="clock"></p>
+<div id="note">先预测两端是否成功。新客户端开始连接，服务器何时才会处理这次连接？</div>
+<p>同样计划在 350 ms 行动，为什么结果会不同？</p>
+<div class="choices"><button data-id="5">#005 · 先关闭</button><button data-id="29">#029 · 先拒绝</button><button data-id="36">#036 · 先探测</button></div>
+</article>
+<article><h2>02　按行读取服务端证据</h2>
+<small id="source"></small>
+<div id="log" aria-live="polite"></div>
+<div class="controls"><button id="prev">上一步</button><button id="next">下一步</button><button id="all">完整轨迹摘要</button><span id="step"></span></div>
+<p id="verdict" role="status"></p>
+<small>第 3 列是任务号，事件后缀是连接编号。任务号可能复用。客户端和服务端的计时起点不同，不可直接相减。</small>
+</article></div>
+<details><summary>实验方法与结论边界</summary>
+<p>openEuler 24.03 LTS SP3，单机回环。共 10 轮，每轮将五个计划时刻和三种策略的 15 种组合随机排序，各执行一次。新客户端尝试连接与旧客户端补发数据共用一个单调时钟起点。成功须收到完整且内容正确的响应。</p>
+<p>这是 2026 年 12 月 25 日采集的 150 条实测记录。点击按钮只回放所选记录。样本频数不能推断其他环境的长期成功率。</p></details>
+<footer><span>openEuler　/　1 个处理槽 · 2 个探测槽</span><a href="../docs/REVIEW.md">复测与核查方法</a></footer>
+</main>
+<script src="timing-data.js"></script><script src="timing.js"></script></body></html>

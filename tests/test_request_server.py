@@ -330,8 +330,36 @@ class RequestTests(unittest.TestCase):
                     self.assertEqual(result['probe_rejected'], int(admission == 'byte-stalled'))
                     self.assert_admission_trace(trace, admission)
 
-    def test_slow_body_capacity_tradeoff(self):
+    def run_body_pair(self, policy, body_ms, fast_at, trace, evidence):
+        """Capture observations without assuming which client wins near the boundary."""
         payload = b'slow'
+        slow_at = 350
+        observations = {'slow': {'scheduled_ms': slow_at},
+                        'newcomer': {'scheduled_ms': fast_at}}
+        evidence['client_observations'] = observations
+        observer, event_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        with observer, event_socket, server(
+            evidence=evidence, event_socket=event_socket, limit=2, capacity=1,
+            admission=policy, body_ms=body_ms, trace=trace,
+        ) as (process, address, ready):
+            with socket.create_connection(address, timeout=5) as slow:
+                slow.sendall(struct.pack('!I', len(payload)) + payload[:1])
+                wait_for_event(observer, b'phase:1:body')
+                start = time.monotonic()
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    slow_send = executor.submit(send_slow_remainder, slow, payload[1:],
+                                                start, slow_at, observations['slow'])
+                    wait_until(start, fast_at)
+                    observations['newcomer']['attempted_ms'] = round((time.monotonic() - start) * 1000, 3)
+                    with socket.create_connection(address, timeout=5) as newcomer:
+                        send_final_bytes(newcomer, struct.pack('!I', 1) + b'B')
+                        observations['newcomer'].update(observe_response(newcomer, b'B'))
+                    slow_send.result()
+                observations['slow'].update(observe_response(slow, payload))
+            result = self.finish(process, ready, evidence)
+        return observations, result
+
+    def test_slow_body_capacity_tradeoff(self):
         slow_at = 350
         cases = (
             ('phase-aware', 3000, 550, True, True, 0, 0),
@@ -347,30 +375,7 @@ class RequestTests(unittest.TestCase):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 trace = Path(temporary) / 'request.csv'
                 with admission_artifacts(trace, scenario) as evidence:
-                    observations = {'slow': {'scheduled_ms': slow_at},
-                                    'newcomer': {'scheduled_ms': fast_at}}
-                    evidence['client_observations'] = observations
-                    observer, event_socket = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
-                    with observer, event_socket, server(
-                        evidence=evidence, event_socket=event_socket, limit=2, capacity=1,
-                        admission=policy, body_ms=body_ms, trace=trace,
-                    ) as (process, address, ready):
-                        with socket.create_connection(address, timeout=5) as slow:
-                            slow.sendall(struct.pack('!I', len(payload)) + payload[:1])
-                            wait_for_event(observer, b'phase:1:body')
-                            start = time.monotonic()
-                            with ThreadPoolExecutor(max_workers=1) as executor:
-                                slow_send = executor.submit(send_slow_remainder, slow, payload[1:],
-                                                            start, slow_at, observations['slow'])
-                                wait_until(start, fast_at)
-                                observations['newcomer']['attempted_ms'] = round((time.monotonic() - start) * 1000, 3)
-                                with socket.create_connection(address, timeout=5) as newcomer:
-                                    send_final_bytes(newcomer, struct.pack('!I', 1) + b'B')
-                                    observations['newcomer'].update(observe_response(newcomer, b'B'))
-                                slow_send.result()
-                            observations['slow'].update(observe_response(slow, payload))
-                        result = self.finish(process, ready, evidence)
-
+                    observations, result = self.run_body_pair(policy, body_ms, fast_at, trace, evidence)
                     first, second = ('newcomer', 'slow') if timing == 'early' else ('slow', 'newcomer')
                     self.assertLess(observations[first]['attempted_ms'], observations[second]['attempted_ms'],
                                     f'Client attempt order diverged from schedule: {observations}')

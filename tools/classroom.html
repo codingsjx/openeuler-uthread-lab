@@ -9,15 +9,15 @@
 <select id="guess"><option value="">请选择</option><option>立即把处理槽分给任务 2</option><option>唤醒任务 1，等它清理返回</option><option>保持任务 1 等待，直到收到剩余数据</option></select></label>
 <label>预测理由<textarea id="reason" rows="2" placeholder="此时谁还持有连接？"></textarea></label>
 <button class="primary" id="start">锁定预测并回放</button><p role="status" id="note"></p></section>
-<section hidden id="play"><progress max="8" value="1" id="bar"></progress>
+<section hidden id="play"><progress max="9" value="1" id="bar"></progress>
 <h2 id="title"></h2><pre id="raw"></pre><p id="explain" aria-live="polite"></p>
 <button id="prev">上一步</button><button id="next" class="primary">下一步</button>
 <button id="fault">切换到错误样例</button>
-<p id="answer"></p></section>
+<button id="gap">试删新任务调度记录</button><p id="answer"></p></section>
 <section hidden id="end"><h2>复盘与迁移</h2>
 <label>写下支持或推翻预测的两条记录，包括行号和任务号。<textarea id="evidence" rows="2"></textarea></label>如果有两个槽且一个空闲，还必须取消任务 1 吗？引用行号解释单槽与双槽的差别。
 <textarea rows="3" id="why" aria-label="迁移练习答案"></textarea><button id="save">保存本地答题记录</button><small>答题内容只保存在本地。请勿填写个人信息。教师按评分表评阅。</small><p id="saved" role="status"></p></section>
-<small>实测回放 · 2026-12-24 · openEuler 24.03 LTS SP3　<a href="../examples/traces/oe-handoff.csv">原始 CSV</a>　<a href="trace_viewer.html">完整诊断台</a></small>
+<small>实测回放 · 2026-12-24 · openEuler 24.03 LTS SP3　<a href="../examples/traces/oe-handoff.csv">原始 CSV</a>　<a href="trace_viewer.html">完整诊断台</a>　<a href="timing.html">150 次到达时序实验</a></small>
 </main><script>
 'use strict';
 const el=id=>document.getElementById(id);
@@ -29,16 +29,18 @@ const steps=[
 [42,'恢复执行','此刻运行的是任务 1。此前的取消请求并未替它完成清理。'],
 [43,'记录连接关闭','连接关闭标记不是任务退出记录，也不是操作系统对 close 成功的独立证明。'],
 [44,'旧任务返回','原任务已经结束。此时需要另一条记录证明究竟谁取得了处理权。'],
+[46,'探测任务恢复执行','第 46 行任务 2 再次得到 CPU。它有机会继续执行，但此行还不能证明已获得处理槽。'],
 [47,'新任务接管','从取消到准入经过 36 010 − 35 220 = 790 微秒。这是一次观测。']];
-const rows=["2589,1,wait_io,\"read_eagain\"", "35190,2,mark,\"request_ready:2\"", "35220,1,cancel,\"cancel_requested\"", "35222,1,ready,\"cancel_requested\"", "35255,1,running,\"dispatch\"", "35614,1,mark,\"connection_closed:1\"", "35680,1,done,\"function_return\"", "36010,2,mark,\"probe_promoted:2\""];
-let pos=0,bad=false,started,used=false;
+const rows=["2589,1,wait_io,\"read_eagain\"", "35190,2,mark,\"request_ready:2\"", "35220,1,cancel,\"cancel_requested\"", "35222,1,ready,\"cancel_requested\"", "35255,1,running,\"dispatch\"", "35614,1,mark,\"connection_closed:1\"", "35680,1,done,\"function_return\"", "35998,2,running,\"dispatch\"", "36010,2,mark,\"probe_promoted:2\""];
+let pos=0,bad=false,started,used=false,gap=false,checkedGap=false;
+const last=steps.length-1;
 function show(){
  const [n,title,desc]=steps[pos];
- el('bar').value=pos+1;el('title').textContent=(pos+1)+' / 8　'+title;
+ el('bar').value=pos+1;el('title').textContent=(pos+1)+' / '+steps.length+'　'+title;
  el('raw').textContent='CSV #'+n+'   time_us,tid,event,detail\n'+rows[pos];
  el('explain').textContent=desc;
- el('prev').disabled=bad||pos===0;el('next').disabled=bad||pos===7;
- el('end').hidden=pos!==7;el('answer').textContent=pos===7?'第 44 行说明旧任务已退出。第 47 行的 probe_promoted 才直接证明接管。':'';
+ el('prev').disabled=bad||pos===0;el('next').disabled=bad||pos===last;
+ el('end').hidden=pos!==last;el('answer').textContent=pos===last?'第 44 行说明旧任务已退出。第 47 行的 probe_promoted 才直接证明接管。':'';
  if(bad){
   el('end').hidden=true;el('answer').textContent='该副本只用于讨论，不写回实验记录。';
   el('title').textContent='反例 · 提前接管（合成）';
@@ -46,6 +48,14 @@ function show(){
   el('explain').textContent='拒绝：任务 1 仍为槽所有者。即使时间戳相同，也要检查 CSV 内的事件先后。';
   el('prev').disabled=el('next').disabled=true;
  }
+ if(gap){
+  el('end').hidden=el('prev').disabled=el('next').disabled=true;
+  el('title').textContent='反例 · 新任务未恢复执行（合成）';
+  el('raw').textContent='仅从副本移除 #46，保留接管标记：\n'+rows[6]+'\n35996,0,ready,"io_event"\n'+rows[8];
+  el('explain').textContent='拒绝：第 39 行任务 2 已让出 CPU。退出和接管之间缺少任务 2 再次获调度的证据。';
+  el('answer').textContent='检查运行权与处理槽归属，两者不能互相替代。';
+ }
+ el('gap').textContent=gap?'还原调度记录':'试删新任务调度记录';
  el('fault').textContent=bad?'返回实测轨迹':'切换到错误样例';
 }
 el('start').onclick=()=>{
@@ -54,14 +64,15 @@ el('start').onclick=()=>{
  el('reason').disabled=el('guess').disabled=el('start').disabled=true;el('play').hidden=false;show()
 };
 el('prev').onclick=()=>{pos--;show()};el('next').onclick=()=>{pos++;show()};
-el('fault').onclick=()=>{bad=!bad;used=true;show()};
+el('fault').onclick=()=>{gap=false;bad=!bad;used=true;show()};
+el('gap').onclick=()=>{bad=false;gap=!gap;checkedGap=true;show()};
 el('save').onclick=()=>{
  if(!el('why').value.trim()||!el('evidence').value.trim()){
   el('saved').textContent='请先填写证据和迁移回答。';return
  }
  const data={sample:'oe-handoff.csv',mode:'guided replay',prediction:el('guess').value,started,
  reason:el('reason').value,evidence:el('evidence').value,
- elapsedSeconds:Math.round((Date.now()-started)/1000),exampleViewed:used,transfer:el('why').value};
+ elapsedSeconds:Math.round((Date.now()-started)/1000),exampleViewed:used,checkedGap,transfer:el('why').value};
  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
  el('saved').textContent='已请求下载 proj5-practice.json，请核对浏览器下载记录。';
  link.download='proj5-practice.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);

@@ -6,11 +6,15 @@
 
 视频约 10 分 20 秒，使用合成语音讲解 openEuler 实测轨迹。可从 04:04 查看处理槽交接，从 06:27 查看终端复核。
 
-沿用本校操作系统实验的用户级线程调度与 I/O 多路复用方向。学生先预测一次阻塞读会冻结哪些任务，再用时间线解释一个已满的服务如何接纳新请求，最后设计反例，检验策略是否误伤正常客户端。
+**[评委速读与原始证据](docs/REVIEW.md)** · [150 次实验记录](results/proj5/sweep-1225.tar.gz) · [设计报告](docs/COMPETITION_REPORT.md)
+
+**旧请求已经完成，为什么新连接还会被拒绝？** 在第 29 次实测里，服务端先记录旧请求完成，115 微秒后拒绝新连接，随后才记录旧连接关闭。这个例子把本校用户线程与 I/O 多路复用实验延伸到了处理容量的交接。
+
+下载[教学包](competition/openeuler-competition-acceptance.zip)并解压，打开 **[tools/timing.html](tools/timing.html)**，对照第 5、29、36 次实验。同样计划在 350 ms 行动，三条轨迹分别展示先关闭、先拒绝与先探测。无需联网，页面可逐行回放。视频之外新增的 150 次测量覆盖五个计划时刻和三种策略。
 
 - 课堂入口：下载[源码包](competition/openeuler-competition-acceptance.zip)，解压后双击 [tools/classroom.html](tools/classroom.html)。先写预测，再按行回放，导出作答。见[教师指南与评分量表](docs/TEACHING.md)。
-- 实机复核：在解压目录的 openEuler 终端执行 `bash acceptance/run-openeuler.sh`。对照[实测原始包](results/proj5/oe-1224.tar.gz)的 acceptance.json、handoff.json 和 CSV。原始包单独发布。
-- 离线核验：在完整仓库根目录执行 `python3 tests/test_competition_evidence.py results/proj5/oe-final.tar.gz`。见[实测包版本说明](results/proj5/README.md)。
+- 实机复核：在解压目录的 openEuler 终端执行 `bash acceptance/run-openeuler.sh`。对照[当前验收包](results/proj5/oe-1225.tar.gz)的 acceptance.json、handoff.json 和 CSV。原始包单独发布。
+- 离线核验：在完整仓库根目录执行 `python3 tests/test_competition_evidence.py results/proj5/oe-1225.tar.gz` 和 `python3 tests/test_timing_evidence.py`。见[实测包版本说明](results/proj5/README.md)。
 - 评审入口：[设计与结果](docs/COMPETITION_REPORT.md) · [演示讲稿](docs/DEMO.md) · [贡献与许可](AI_USAGE.md)。
 
 一个可在 openEuler 中构建、运行的 C 系统原型，研究慢连接占满有限并发容量时，如何按可解释策略接收新请求、取消等待并回收资源。保留调度与 I/O 教学演示，并提供 TCP 服务和本地并发诊断台。

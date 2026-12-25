@@ -13,7 +13,8 @@ def audit(data):
         raise ValueError('缺少四列运行时表头')
     times, spawned, finished, closed = {}, set(), set(), set()
     owner, last = None, -1
-    resumed = False
+    # A wake-up targets another task; only dispatch grants CPU ownership.
+    running = None
     # Order is established by record position, even when microsecond values tie.
     steps = [
         (-1, 'mark', 'policy:phase-aware'),
@@ -51,14 +52,19 @@ def audit(data):
             require(tid >= 0 and tid not in spawned, '非本实验的任务复用')
             spawned.add(tid)
         require(tid == -1 or tid in spawned, '未创建的任务')
+        if event == 'running' and detail == 'dispatch':
+            running = tid
+        elif event in ('wait_io', 'done') or (event == 'ready' and detail == 'yield'):
+            if running == tid:
+                running = None
         if event == 'mark' and detail.startswith(('connection_admitted:', 'probe_promoted:')):
             require(owner is None, f'处理槽仍属于任务 {owner}，接管过早')
             require((tid,detail) in [(0,'connection_admitted:1'),(2,'probe_promoted:2')], '额外准入')
+            if detail == 'probe_promoted:2':
+                require(running == tid, '接管时探测任务未在运行，请核对旧任务退出后的 dispatch')
             owner = int(detail.split(':')[1])
-        if (tid, event, detail) == (1, 'running', 'dispatch') and cursor == 10:
-            resumed = True
         if event == 'mark' and detail.startswith('connection_closed:'):
-            require(tid != 1 or resumed, '取消后未见旧任务重新运行')
+            require(tid != 1 or running == tid, '取消后未见旧任务重新运行')
             require(tid in (1,2) and detail == f'connection_closed:{tid}', '关闭对象不符')
             require(tid not in closed, '重复关闭标记')
             closed.add(tid)
