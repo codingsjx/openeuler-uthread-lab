@@ -7,7 +7,9 @@
 |课堂取样|[oe-1224.tar.gz](oe-1224.tar.gz)|0 / 40|20、36、43、44、47|790|
 |发布验收|[oe-final.tar.gz](oe-final.tar.gz)|0 / 40|20、36、43、44、47|1102|
 
-第一份归档用于视频与离线回放，对应较早的教学包。第二份归档对应本次发布的[源码 ZIP](../../competition/openeuler-competition-acceptance.zip)，已逐字节比对两者的 source-manifest.sha256。两次采集之间补充了教学内容、恢复调度检查与归档复核。不同运行的时间差混合了调度和系统负载等因素，不能用来认定优化幅度。
+第一份归档用于视频与离线回放，对应较早的教学包。第二份归档对应[提交 48827af 的源码包](https://github.com/codingsjx/openeuler-uthread-lab/blob/48827af427196f9d3bbc7a5c1b7b18ed34b0d6de/competition/openeuler-competition-acceptance.zip)。两次采集之间补充了教学内容、恢复调度检查与归档复核。不同运行的时间差混合了调度和系统负载等因素，不能用来认定优化幅度。
+
+12 月 25 日补充了百度网盘演示链接和视频定位时间。[当前源码包](../../competition/openeuler-competition-acceptance.zip)与第二份实测归档的源码清单只在根目录 README.md 一项上不同。实验代码、测试、样本和验收脚本均未改变。
 
 在完整仓库的根目录运行以下命令。前两条重新计算证据判定，并在临时目录用损坏的副本验证错误处理。第三条仅适用于保留 .git 的检出目录。
 
@@ -24,6 +26,6 @@ python3 scripts/package_competition.py --check
 ```text
 78723ee51d55ac5f98f83c2e5a77b65eb3a83e58a7fd624dad9c2c5a79c8289b  results/proj5/oe-1224.tar.gz
 a2e6b92416a9eb3428d62ba3b1715a82d55926abcceed0f07f0851e7d94b910f  results/proj5/oe-final.tar.gz
-cd76e4e8af6d03d62b71a136e5cef3de79ade18250caf71ab6c118126de6c2d4  competition/openeuler-competition-acceptance.zip
+f33522eb2f68bb173bc13e7b767ef5f9cc132e90f9802ba12cf094a8ae444b2a  competition/openeuler-competition-acceptance.zip
 96dbfe8bbee3af9e94ed598687b7e3b6d2bf4be4956f9f019a4a7d1aeb4bc797  competition/demo.mp4
 ```

@@ -2,12 +2,16 @@
 
 **proj5 课程实践案例 · 从阻塞到交接** ｜ 华中科技大学 · 做的全队
 
+**[百度网盘观看演示视频](https://pan.baidu.com/s/1dLlKktmE6vAn450xraBzjQ?pwd=wt3g)**　提取码 `wt3g`　｜　[GitHub 备用下载](https://github.com/codingsjx/openeuler-uthread-lab/raw/main/competition/demo.mp4)
+
+视频约 10 分 20 秒，使用合成语音讲解 openEuler 实测轨迹。可从 04:04 查看处理槽交接，从 06:27 查看终端复核。
+
 沿用本校操作系统实验的用户级线程调度与 I/O 多路复用方向。学生先预测一次阻塞读会冻结哪些任务，再用时间线解释一个已满的服务如何接纳新请求，最后设计反例，检验策略是否误伤正常客户端。
 
 - 课堂入口：下载[源码包](competition/openeuler-competition-acceptance.zip)，解压后双击 [tools/classroom.html](tools/classroom.html)。先写预测，再按行回放，导出作答。见[教师指南与评分量表](docs/TEACHING.md)。
 - 实机复核：在解压目录的 openEuler 终端执行 `bash acceptance/run-openeuler.sh`。对照[实测原始包](results/proj5/oe-1224.tar.gz)的 acceptance.json、handoff.json 和 CSV。原始包单独发布。
 - 离线核验：在完整仓库根目录执行 `python3 tests/test_competition_evidence.py results/proj5/oe-final.tar.gz`。见[实测包版本说明](results/proj5/README.md)。
-- 评审入口：[设计与结果](docs/COMPETITION_REPORT.md) · [演示讲稿](docs/DEMO.md) · [贡献与许可](AI_USAGE.md)。[观看或下载实测讲解](https://github.com/codingsjx/openeuler-uthread-lab/raw/main/competition/demo.mp4)（合成语音）。
+- 评审入口：[设计与结果](docs/COMPETITION_REPORT.md) · [演示讲稿](docs/DEMO.md) · [贡献与许可](AI_USAGE.md)。
 
 一个可在 openEuler 中构建、运行的 C 系统原型，研究慢连接占满有限并发容量时，如何按可解释策略接收新请求、取消等待并回收资源。保留调度与 I/O 教学演示，并提供 TCP 服务和本地并发诊断台。
 
